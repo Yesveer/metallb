@@ -317,6 +317,9 @@
             "webhookMode" : {
               "type": "string"
             },
+            "forceLocalTrafficPolicy": {
+              "type": "boolean"
+            },
             "extraContainers": {
               "type": "array",
               "items": {

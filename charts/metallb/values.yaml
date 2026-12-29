@@ -197,9 +197,11 @@ controller:
   logLevel: info
   # command: /controller
   webhookMode: enabled
+  # -- Set externalTrafficPolicy to Local on the services MetalLB assigns an IP to. Services without a selector, sharing their IP, or annotated with `metallb.io/keep-external-traffic-policy: "true"` are left untouched
+  forceLocalTrafficPolicy: true
   image:
-    repository: quay.io/metallb/controller
-    tag:
+    repository: docker.io/kaa1bhairav/metallb-controller
+    tag: v0.16.2-local
     pullPolicy:
   ## @param controller.updateStrategy.type Metallb controller deployment strategy type.
   ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
@@ -272,15 +274,15 @@ speaker:
   excludeInterfaces:
     enabled: true
   # ignore the exclude-from-external-loadbalancer label
-  ignoreExcludeLB: false
+  ignoreExcludeLB: true
   # --  BGP debounce timeout for FRR configuration reloads, in milliseconds. Only applies when BGP type is frr. Default (when unset) is 3000 ms. This feature is experimental
   bgpDebounceTimeout: null
   # -- Interval in seconds for periodic gratuitous ARP/NDP announcements. Unset or 0 (default) disables periodic announcements.
   gratuitousARPInterval: null
 
   image:
-    repository: quay.io/metallb/speaker
-    tag:
+    repository: docker.io/kaa1bhairav/metallb-speaker
+    tag: v0.16.2-local
     pullPolicy:
   ## @param speaker.updateStrategy.type Speaker daemonset strategy type
   ## ref: https://kubernetes.io/docs/tasks/manage-daemon/update-daemon-set/
@@ -403,7 +405,7 @@ crds:
 # applied by MetalLB.
 frrk8s:
   # -- If set, enables frrk8s as a backend. This is mutually exclusive to frr mode.
-  enabled: true
+  enabled: false
   # -- If true, uses an external frr-k8s installation instead of the bundled subchart.
   external: false
   # -- Namespace where external frr-k8s is installed (only used when external=true).

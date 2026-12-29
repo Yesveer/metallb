@@ -44,6 +44,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 )
@@ -496,6 +497,13 @@ func (c *Client) Run(stopCh <-chan struct{}) error {
 // the Kubernetes cluster.
 func (c *Client) UpdateStatus(svc *corev1.Service) error {
 	_, err := c.client.CoreV1().Services(svc.Namespace).UpdateStatus(context.TODO(), svc, metav1.UpdateOptions{})
+	return err
+}
+
+// SetLocalTrafficPolicy sets the externalTrafficPolicy of svc to Local.
+func (c *Client) SetLocalTrafficPolicy(svc *corev1.Service) error {
+	patch := fmt.Appendf(nil, `{"spec":{"externalTrafficPolicy":%q}}`, corev1.ServiceExternalTrafficPolicyTypeLocal)
+	_, err := c.client.CoreV1().Services(svc.Namespace).Patch(context.TODO(), svc.Name, types.MergePatchType, patch, metav1.PatchOptions{})
 	return err
 }
 

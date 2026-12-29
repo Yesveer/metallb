@@ -1,0 +1,137 @@
+{{ template "chart.header" . }}
+{{ template "chart.deprecationWarning" . }}
+
+{{ template "chart.badgesSection" . }}
+
+{{ template "chart.description" . }}
+
+{{ template "chart.homepageLine" . }}
+
+## Build the chart package (.tgz)
+
+Run from the root of the repository:
+
+```bash
+helm lint charts/metallb
+
+helm package charts/metallb \
+  --version 0.16.2-local \
+  --app-version v0.16.2-local \
+  -d ../helm-release
+```
+
+This creates `../helm-release/metallb-0.16.2-local.tgz`. Use a new `--version` for every new package.
+
+The package contains only the chart, not the images. If the Go code changed, first build and push new
+controller and speaker images, then set their tags in `values.yaml` (`controller.image.tag` and `speaker.image.tag`).
+
+## Install
+
+Requirements:
+
+- Helm 3 or later, and `kubectl` access to the cluster.
+- No other MetalLB installation in the cluster.
+- Nodes that can pull images from Docker Hub.
+- `strictARP: true` in the kube-proxy configuration, if kube-proxy runs in IPVS mode.
+
+### 1. Install the chart
+
+From the `.tgz` package:
+
+```bash
+helm install metallb ./metallb-0.16.2-local.tgz \
+  -n metallb-system --create-namespace --wait
+```
+
+Or directly from the source, from the root of the repository:
+
+```bash
+helm install metallb ./charts/metallb \
+  -n metallb-system --create-namespace --wait
+```
+
+Check that the controller and speaker pods are running:
+
+```bash
+kubectl -n metallb-system get pods
+```
+
+### 2. Configure the IP pool
+
+Save this as `pool.yaml`. Replace the addresses with **unused** IPs from the subnet of the nodes, and `ens3` with
+the network interface of the nodes (for example `bond0`):
+
+```yaml
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: default-pool
+  namespace: metallb-system
+spec:
+  addresses:
+    - 192.168.1.240-192.168.1.250
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: default-l2
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+    - default-pool
+  interfaces:
+    - ens3
+```
+
+```bash
+kubectl apply -f pool.yaml
+```
+
+### 3. Test it
+
+```bash
+kubectl create deployment web --image=nginx:alpine
+kubectl expose deployment web --type=LoadBalancer --port=80
+kubectl get svc web
+```
+
+Open `http://<EXTERNAL-IP>/` from another machine in the same subnet, then clean up:
+
+```bash
+kubectl delete svc,deployment web
+```
+
+## Defaults of this chart
+
+| Value | Default | Effect |
+|-------|---------|--------|
+| `speaker.ignoreExcludeLB` | `true` | Services are announced from control-plane nodes too, so single node clusters work. |
+| `controller.forceLocalTrafficPolicy` | `true` | `externalTrafficPolicy` is set to `Local` once a service gets its IP. |
+| `frrk8s.enabled` | `false` | Native mode is used, without the FRR pods. |
+
+With the `Local` policy in L2 mode, external traffic reaches only the pods on the node announcing the IP. To keep the
+`Cluster` policy on a service, annotate it with `metallb.io/keep-external-traffic-policy: "true"`.
+
+Override a default with `--set`, for example `--set controller.forceLocalTrafficPolicy=false`.
+
+## Upgrade and uninstall
+
+```bash
+helm upgrade metallb ./metallb-<new-version>.tgz -n metallb-system --wait
+```
+
+```bash
+helm uninstall metallb -n metallb-system
+```
+
+Uninstalling also deletes the MetalLB CRDs, and with them the IP pools. Keep a copy of `pool.yaml`.
+
+{{ template "chart.maintainersSection" . }}
+
+{{ template "chart.sourcesSection" . }}
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}
+
+{{ template "helm-docs.versionFooter" . }}

@@ -29,6 +29,12 @@ rules:
   - apiGroups:
       - ""
     resources:
+      - services
+    verbs:
+      - patch
+  - apiGroups:
+      - ""
+    resources:
       - events
     verbs:
       - create

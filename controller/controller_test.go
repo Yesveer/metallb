@@ -68,6 +68,8 @@ type testK8S struct {
 	updateServiceStatus *v1.ServiceStatus
 	updatedSvc          *v1.Service
 	loggedWarning       bool
+	localPolicySet      []string
+	localPolicyErr      error
 	t                   *testing.T
 }
 
@@ -75,6 +77,11 @@ func (s *testK8S) UpdateStatus(svc *v1.Service) error {
 	s.updateServiceStatus = &svc.Status
 	s.updatedSvc = svc
 	return nil
+}
+
+func (s *testK8S) SetLocalTrafficPolicy(svc *v1.Service) error {
+	s.localPolicySet = append(s.localPolicySet, svc.Name)
+	return s.localPolicyErr
 }
 
 func (s *testK8S) Infof(_ *v1.Service, evtType string, msg string, args ...interface{}) {

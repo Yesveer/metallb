@@ -39,6 +39,7 @@ import (
 // Service offers methods to mutate a Kubernetes service object.
 type service interface {
 	UpdateStatus(svc *v1.Service) error
+	SetLocalTrafficPolicy(svc *v1.Service) error
 	Infof(svc *v1.Service, desc, msg string, args ...interface{})
 	Errorf(svc *v1.Service, desc, msg string, args ...interface{})
 }
@@ -47,6 +48,9 @@ type controller struct {
 	client service
 	pools  *config.Pools
 	ips    *allocator.Allocator
+	// forceLocalTrafficPolicy moves the services we assign an IP to from the
+	// "Cluster" to the "Local" external traffic policy.
+	forceLocalTrafficPolicy bool
 }
 
 func (c *controller) SetBalancer(l log.Logger, name string, svcRo *v1.Service, _ []discovery.EndpointSlice) controllers.SyncState {
@@ -88,7 +92,7 @@ func (c *controller) SetBalancer(l log.Logger, name string, svcRo *v1.Service, _
 
 	if reflect.DeepEqual(svcRo, svc) {
 		level.Debug(l).Log("event", "noChange", "msg", "service converged, no change")
-		return syncStateRes
+		return c.ensureLocalTrafficPolicy(l, name, svcRo, syncStateRes)
 	}
 
 	// Check for any deprecated annotations.
@@ -128,11 +132,27 @@ func (c *controller) SetBalancer(l log.Logger, name string, svcRo *v1.Service, _
 			return controllers.SyncStateError
 		}
 		level.Info(l).Log("event", "serviceUpdated", "msg", "updated service object")
-		return syncStateRes
+		return c.ensureLocalTrafficPolicy(l, name, svcRo, syncStateRes)
 	}
 
 	level.Info(l).Log("event", "serviceUpdated", "msg", "service is not updated")
-	return syncStateRes
+	return c.ensureLocalTrafficPolicy(l, name, svcRo, syncStateRes)
+}
+
+// ensureLocalTrafficPolicy sets the external traffic policy of the service to
+// "Local" when required. It must be called only after the IP of the service was
+// persisted. It returns the given state, unless changing the policy fails.
+func (c *controller) ensureLocalTrafficPolicy(l log.Logger, name string, svc *v1.Service, state controllers.SyncState) controllers.SyncState {
+	if !c.forceLocalTrafficPolicy || !c.isServiceAllocated(name) || !shouldForceLocalTrafficPolicy(svc) {
+		return state
+	}
+	if err := c.client.SetLocalTrafficPolicy(svc); err != nil {
+		level.Error(l).Log("op", "setLocalTrafficPolicy", "error", err, "msg", "failed to set externalTrafficPolicy to Local")
+		return controllers.SyncStateError
+	}
+	level.Info(l).Log("event", "localTrafficPolicySet", "msg", "externalTrafficPolicy set to Local")
+	c.client.Infof(svc, "LocalTrafficPolicySet", "Set externalTrafficPolicy to Local")
+	return state
 }
 
 func (c *controller) SetPools(l log.Logger, pools *config.Pools) controllers.SyncState {
@@ -170,6 +190,7 @@ func main() {
 		tlsMinVersion       = flag.String("tls-min-version", "", "Minimum TLS version (VersionTLS12 or VersionTLS13). If empty, defaults to VersionTLS13.")
 		tlsCipherSuites     = flag.String("tls-cipher-suites", "", "Comma-separated list of TLS cipher suites. Only applies to TLS 1.2. If empty, uses Go defaults.")
 		tlsCurvePreferences = flag.String("tls-curve-preferences", "", "Comma-separated list of numeric CurveID values (see https://pkg.go.dev/crypto/tls#CurveID). If empty, uses Go defaults.")
+		forceLocalPolicy    = flag.Bool("force-local-traffic-policy", false, "set externalTrafficPolicy to Local on the services MetalLB assigns an IP to. Services without a selector, sharing their IP, or annotated with "+AnnotationKeepTrafficPolicy+"=true are left untouched")
 		metricsCertDir      = flag.String("metrics-cert-dir", "", "Directory containing tls.crt and tls.key for metrics TLS. If empty, auto-generated self-signed cert is used.")
 	)
 	flag.Parse()
@@ -204,6 +225,7 @@ func main() {
 		ips: allocator.New(func(name string) {
 			poolStatusChan <- controllers.NewPoolStatusEvent(*namespace, name)
 		}),
+		forceLocalTrafficPolicy: *forceLocalPolicy,
 	}
 
 	bgpType, present := os.LookupEnv("METALLB_BGP_TYPE")

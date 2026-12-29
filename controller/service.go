@@ -36,6 +36,9 @@ const (
 	AnnotationIPAllocateFromPool = AnnotationPrefix + "/" + "ip-allocated-from-pool"
 	AnnotationAllowSharedIP      = AnnotationPrefix + "/" + "allow-shared-ip"
 
+	// AnnotationKeepTrafficPolicy opts a service out of --force-local-traffic-policy.
+	AnnotationKeepTrafficPolicy = AnnotationPrefix + "/" + "keep-external-traffic-policy"
+
 	// Deprecated Annotations. Used for backward compatibility.
 	DeprecatedAnnotationPrefix             = "metallb.universe.tf"
 	DeprecatedAnnotationAddressPool        = DeprecatedAnnotationPrefix + "/" + "address-pool"
@@ -357,6 +360,26 @@ func isEqualIPs(ipsA, ipsB []net.IP) bool {
 		return ipsB[i].String() < ipsB[j].String()
 	})
 	return reflect.DeepEqual(ipsA, ipsB)
+}
+
+// shouldForceLocalTrafficPolicy tells if the external traffic policy of the
+// given service must, and can safely, be changed to "Local".
+func shouldForceLocalTrafficPolicy(svc *v1.Service) bool {
+	if svc.Spec.Type != v1.ServiceTypeLoadBalancer ||
+		svc.Spec.ExternalTrafficPolicy == v1.ServiceExternalTrafficPolicyTypeLocal {
+		return false
+	}
+	if svc.Annotations[AnnotationKeepTrafficPolicy] == "true" {
+		return false
+	}
+	// The endpoints of a service without selector are not guaranteed to be tied
+	// to a node, in which case no node would announce it with the Local policy.
+	if len(svc.Spec.Selector) == 0 {
+		return false
+	}
+	// Services with the Local policy can share an IP only if they select the
+	// same pods, so changing the policy could make them lose the IP.
+	return SharingKey(svc) == ""
 }
 
 // SharingKey extracts the sharing key for a service.

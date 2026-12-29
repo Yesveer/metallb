@@ -3289,6 +3289,12 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - services
+  verbs:
+  - patch
+- apiGroups:
+  - ""
+  resources:
   - events
   verbs:
   - create
@@ -3839,6 +3845,7 @@ spec:
       - args:
         - --port=9120
         - --log-level=info
+        - --force-local-traffic-policy
         env:
         - name: METALLB_BGP_TYPE
           value: frr-k8s
@@ -3850,7 +3857,7 @@ spec:
           value: memberlist
         - name: METALLB_DEPLOYMENT
           value: controller
-        image: quay.io/metallb/controller:main
+        image: docker.io/kaa1bhairav/metallb-controller:v0.16.2-local
         livenessProbe:
           failureThreshold: 3
           httpGet:
@@ -4290,6 +4297,7 @@ spec:
       - args:
         - --port=9120
         - --log-level=info
+        - --ignore-exclude-lb
         env:
         - name: METALLB_BGP_TYPE
           value: frr-k8s
@@ -4313,7 +4321,7 @@ spec:
           value: app=metallb,component=speaker
         - name: METALLB_ML_SECRET_KEY_PATH
           value: /etc/ml_secret_key
-        image: quay.io/metallb/speaker:main
+        image: docker.io/kaa1bhairav/metallb-speaker:v0.16.2-local
         livenessProbe:
           failureThreshold: 3
           httpGet:

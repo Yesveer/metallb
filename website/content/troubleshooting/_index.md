@@ -91,8 +91,8 @@ A given speaker won't advertise the service if:
 
 Make sure your nodes are not labeled with the
 [node.kubernetes.io/exclude-from-external-load-balancers](https://kubernetes.io/docs/reference/labels-annotations-taints/#node-kubernetes-io-exclude-from-external-load-balancers) label.
-MetalLB honors that label and won't announce any service from such nodes. One way to circumvent
-the issue is to provide the speakers with the `--ignore-exclude-lb` flag (either from Helm or via Kustomize).
+Unless the speakers run with the `--ignore-exclude-lb` flag, MetalLB honors that label and won't announce any
+service from such nodes. The flag is set by default by both the manifests and the Helm chart (`speaker.ignoreExcludeLB`).
 
 ## MetalLB says it advertises the service but reaching the service does not work
 

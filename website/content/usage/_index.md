@@ -70,6 +70,14 @@ spec:
 
 ## Traffic policies
 
+{{% notice note %}}
+The manifests and the Helm chart run the controller with `--force-local-traffic-policy`
+(`controller.forceLocalTrafficPolicy` in Helm): once a service gets its IP, MetalLB changes its
+`externalTrafficPolicy` from `Cluster` to `Local`. Services without a selector and services sharing
+their IP are left untouched. To keep the `Cluster` policy on a given service, annotate it with
+`metallb.io/keep-external-traffic-policy: "true"`.
+{{% /notice %}}
+
 MetalLB understands and respects the service's `externalTrafficPolicy` option,
 and implements different announcements modes depending on the policy and
 announcement protocol you select.

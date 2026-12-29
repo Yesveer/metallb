@@ -15,6 +15,11 @@ rules:
 - apiGroups: [""]
   resources: ["services/status"]
   verbs: ["update"]
+{{- if .Values.controller.forceLocalTrafficPolicy }}
+- apiGroups: [""]
+  resources: ["services"]
+  verbs: ["patch"]
+{{- end }}
 - apiGroups: [""]
   resources: ["events"]
   verbs: ["create", "patch"]

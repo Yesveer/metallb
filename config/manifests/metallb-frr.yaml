@@ -1960,6 +1960,12 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - services
+  verbs:
+  - patch
+- apiGroups:
+  - ""
+  resources:
   - events
   verbs:
   - create
@@ -2309,6 +2315,7 @@ spec:
       - args:
         - --port=9120
         - --log-level=info
+        - --force-local-traffic-policy
         env:
         - name: METALLB_BGP_TYPE
           value: frr
@@ -2320,7 +2327,7 @@ spec:
           value: memberlist
         - name: METALLB_DEPLOYMENT
           value: controller
-        image: quay.io/metallb/controller:main
+        image: docker.io/kaa1bhairav/metallb-controller:v0.16.2-local
         livenessProbe:
           failureThreshold: 3
           httpGet:
@@ -2472,6 +2479,7 @@ spec:
       - args:
         - --port=9120
         - --log-level=info
+        - --ignore-exclude-lb
         env:
         - name: FRR_CONFIG_FILE
           value: /etc/frr_reloader/frr.conf
@@ -2499,7 +2507,7 @@ spec:
           value: app=metallb,component=speaker
         - name: METALLB_ML_SECRET_KEY_PATH
           value: /etc/ml_secret_key
-        image: quay.io/metallb/speaker:main
+        image: docker.io/kaa1bhairav/metallb-speaker:v0.16.2-local
         livenessProbe:
           failureThreshold: 3
           httpGet:
@@ -2569,7 +2577,7 @@ spec:
         - /cp-tool
         - /frr-reloader.sh
         - /etc/frr_reloader/frr-reloader.sh
-        image: quay.io/metallb/speaker:main
+        image: docker.io/kaa1bhairav/metallb-speaker:v0.16.2-local
         name: cp-reloader
         volumeMounts:
         - mountPath: /etc/frr_reloader
@@ -2578,7 +2586,7 @@ spec:
         - /cp-tool
         - /frr-metrics
         - /etc/frr_metrics/frr-metrics
-        image: quay.io/metallb/speaker:main
+        image: docker.io/kaa1bhairav/metallb-speaker:v0.16.2-local
         name: cp-metrics
         volumeMounts:
         - mountPath: /etc/frr_metrics

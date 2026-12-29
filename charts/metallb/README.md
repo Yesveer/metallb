@@ -6,6 +6,125 @@ A network load-balancer implementation for Kubernetes using standard routing pro
 
 **Homepage:** <https://metallb.universe.tf>
 
+## Build the chart package (.tgz)
+
+Run from the root of the repository:
+
+```bash
+helm lint charts/metallb
+
+helm package charts/metallb \
+  --version 0.16.2-local \
+  --app-version v0.16.2-local \
+  -d ../helm-release
+```
+
+This creates `../helm-release/metallb-0.16.2-local.tgz`. Use a new `--version` for every new package.
+
+The package contains only the chart, not the images. If the Go code changed, first build and push new
+controller and speaker images, then set their tags in `values.yaml` (`controller.image.tag` and `speaker.image.tag`).
+
+## Install
+
+Requirements:
+
+- Helm 3 or later, and `kubectl` access to the cluster.
+- No other MetalLB installation in the cluster.
+- Nodes that can pull images from Docker Hub.
+- `strictARP: true` in the kube-proxy configuration, if kube-proxy runs in IPVS mode.
+
+### 1. Install the chart
+
+From the `.tgz` package:
+
+```bash
+helm install metallb ./metallb-0.16.2-local.tgz \
+  -n metallb-system --create-namespace --wait
+```
+
+Or directly from the source, from the root of the repository:
+
+```bash
+helm install metallb ./charts/metallb \
+  -n metallb-system --create-namespace --wait
+```
+
+Check that the controller and speaker pods are running:
+
+```bash
+kubectl -n metallb-system get pods
+```
+
+### 2. Configure the IP pool
+
+Save this as `pool.yaml`. Replace the addresses with **unused** IPs from the subnet of the nodes, and `ens3` with
+the network interface of the nodes (for example `bond0`):
+
+```yaml
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: default-pool
+  namespace: metallb-system
+spec:
+  addresses:
+    - 192.168.1.240-192.168.1.250
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: default-l2
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+    - default-pool
+  interfaces:
+    - ens3
+```
+
+```bash
+kubectl apply -f pool.yaml
+```
+
+### 3. Test it
+
+```bash
+kubectl create deployment web --image=nginx:alpine
+kubectl expose deployment web --type=LoadBalancer --port=80
+kubectl get svc web
+```
+
+Open `http://<EXTERNAL-IP>/` from another machine in the same subnet, then clean up:
+
+```bash
+kubectl delete svc,deployment web
+```
+
+## Defaults of this chart
+
+| Value | Default | Effect |
+|-------|---------|--------|
+| `speaker.ignoreExcludeLB` | `true` | Services are announced from control-plane nodes too, so single node clusters work. |
+| `controller.forceLocalTrafficPolicy` | `true` | `externalTrafficPolicy` is set to `Local` once a service gets its IP. |
+| `frrk8s.enabled` | `false` | Native mode is used, without the FRR pods. |
+
+With the `Local` policy in L2 mode, external traffic reaches only the pods on the node announcing the IP. To keep the
+`Cluster` policy on a service, annotate it with `metallb.io/keep-external-traffic-policy: "true"`.
+
+Override a default with `--set`, for example `--set controller.forceLocalTrafficPolicy=false`.
+
+## Upgrade and uninstall
+
+```bash
+helm upgrade metallb ./metallb-<new-version>.tgz -n metallb-system --wait
+```
+
+```bash
+helm uninstall metallb -n metallb-system
+```
+
+Uninstalling also deletes the MetalLB CRDs, and with them the IP pools. Keep a copy of `pool.yaml`.
+
 ## Source Code
 
 * <https://github.com/metallb/metallb>
@@ -26,9 +145,10 @@ Kubernetes: `>= 1.19.0-0`
 | controller.affinity | object | `{}` |  |
 | controller.enabled | bool | `true` |  |
 | controller.extraContainers | list | `[]` |  |
+| controller.forceLocalTrafficPolicy | bool | `true` | Set externalTrafficPolicy to Local on the services MetalLB assigns an IP to. Services without a selector, sharing their IP, or annotated with `metallb.io/keep-external-traffic-policy: "true"` are left untouched |
 | controller.image.pullPolicy | string | `nil` |  |
-| controller.image.repository | string | `"quay.io/metallb/controller"` |  |
-| controller.image.tag | string | `nil` |  |
+| controller.image.repository | string | `"docker.io/kaa1bhairav/metallb-controller"` |  |
+| controller.image.tag | string | `"v0.16.2-local"` |  |
 | controller.labels | object | `{}` |  |
 | controller.livenessProbe.enabled | bool | `true` |  |
 | controller.livenessProbe.failureThreshold | int | `3` |  |
@@ -63,7 +183,7 @@ Kubernetes: `>= 1.19.0-0`
 | crds.enabled | bool | `true` |  |
 | crds.validationFailurePolicy | string | `"Fail"` | Failure policy of the validating webhooks (`Fail` or `Ignore`). It only applies when calling the webhook fails (unreachable, timed out, or an error or malformed response): a webhook that answers still rejects invalid resources under either value. With `Fail`, MetalLB resources cannot be created until the validating webhook is reachable (a ready controller Deployment does not guarantee it), so installing them in the same release as this chart (for example from a parent chart's templates) fails under Helm 4, which applies the webhook configuration before them. `Ignore` makes that kind of install work, at the cost that resources created while the webhook call fails are not validated. |
 | frr-k8s.prometheus.serviceMonitor.enabled | bool | `false` | Enable Prometheus ServiceMonitor for frr-k8s metrics. |
-| frrk8s.enabled | bool | `true` | If set, enables frrk8s as a backend. This is mutually exclusive to frr mode. |
+| frrk8s.enabled | bool | `false` | If set, enables frrk8s as a backend. This is mutually exclusive to frr mode. |
 | frrk8s.external | bool | `false` | If true, uses an external frr-k8s installation instead of the bundled subchart. |
 | frrk8s.namespace | string | `""` | Namespace where external frr-k8s is installed (only used when external=true). |
 | frrk8s.secretPassthrough | bool | `false` | Pass BGP secret references to frr-k8s without resolving them. The secret must exist in the frr-k8s namespace. Only used when external=true. |
@@ -136,10 +256,10 @@ Kubernetes: `>= 1.19.0-0`
 | speaker.frr.tiniPath | string | `"/sbin/tini"` | Path to the tini binary inside the FRR container. Override this when using an FRR image (e.g. Docker Hardened Images) that places tini at a different location. |
 | speaker.frrMetrics.resources | object | `{}` |  |
 | speaker.gratuitousARPInterval | string | `nil` | Interval in seconds for periodic gratuitous ARP/NDP announcements. Unset or 0 (default) disables periodic announcements. |
-| speaker.ignoreExcludeLB | bool | `false` |  |
+| speaker.ignoreExcludeLB | bool | `true` |  |
 | speaker.image.pullPolicy | string | `nil` |  |
-| speaker.image.repository | string | `"quay.io/metallb/speaker"` |  |
-| speaker.image.tag | string | `nil` |  |
+| speaker.image.repository | string | `"docker.io/kaa1bhairav/metallb-speaker"` |  |
+| speaker.image.tag | string | `"v0.16.2-local"` |  |
 | speaker.initContainers.cpFrrFiles.resources | object | `{}` |  |
 | speaker.initContainers.cpMetrics.resources | object | `{}` |  |
 | speaker.initContainers.cpReloader.resources | object | `{}` |  |

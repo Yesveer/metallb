@@ -23,6 +23,7 @@ spec:
       - args:
         - --port=9120
         - --log-level=info
+        - --ignore-exclude-lb
         env:
         - name: METALLB_NODE_NAME
           valueFrom:
@@ -49,7 +50,7 @@ spec:
           value: "app=metallb,component=speaker"
         - name: METALLB_ML_SECRET_KEY_PATH
           value: "/etc/ml_secret_key"
-        image: quay.io/metallb/speaker:main
+        image: docker.io/kaa1bhairav/metallb-speaker:v0.16.2-local
         name: speaker
         ports:
         - containerPort: 9120
